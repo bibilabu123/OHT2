@@ -1,0 +1,2173 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OHT 派工排程工具</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --surface: #ffffff;
+      --surface-2: #f0f5f6;
+      --text: #1f2937;
+      --muted: #65758b;
+      --line: #d7e0e5;
+      --primary: #0f766e;
+      --primary-2: #115e59;
+      --accent: #c2410c;
+      --danger: #b91c1c;
+      --ok: #15803d;
+      --sidebar: #102a2d;
+      --sidebar-2: #173b40;
+      --sidebar-width: 340px;
+      --rule-info-font-size: 14px;
+      --shadow: 0 14px 32px rgba(31, 41, 55, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      color: var(--text);
+      background: var(--bg);
+      font-family: "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif;
+    }
+
+    button, input, select, textarea {
+      font: inherit;
+    }
+
+    .app-shell {
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+    }
+
+    aside {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow: auto;
+      min-width: 280px;
+      max-width: 520px;
+      background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0)),
+        linear-gradient(160deg, var(--sidebar), var(--sidebar-2));
+      color: #f8fafc;
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .resize-handle {
+      position: fixed;
+      top: 0;
+      left: calc(var(--sidebar-width) - 4px);
+      width: 8px;
+      height: 100vh;
+      cursor: col-resize;
+      z-index: 40;
+      background: transparent;
+    }
+
+    .resize-handle::after {
+      content: "";
+      position: absolute;
+      top: 16px;
+      bottom: 16px;
+      left: 3px;
+      width: 2px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+      transition: background 0.12s ease, width 0.12s ease;
+    }
+
+    .resize-handle:hover::after,
+    body.resizing-sidebar .resize-handle::after {
+      width: 3px;
+      background: #ccfbf1;
+    }
+
+    body.resizing-sidebar {
+      cursor: col-resize;
+      user-select: none;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 28px;
+      line-height: 1.25;
+      letter-spacing: 0;
+    }
+
+    .brand p {
+      margin: 10px 0 0;
+      color: #cbd5e1;
+      line-height: 1.6;
+      font-size: 14px;
+    }
+
+    .panel {
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      padding: 16px;
+    }
+
+    .panel h2, .section h2 {
+      margin: 0 0 14px;
+      font-size: 17px;
+      letter-spacing: 0;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 13px;
+      color: inherit;
+    }
+
+    input[type="number"],
+    input[type="text"],
+    input[type="file"],
+    textarea {
+      width: 100%;
+      min-height: 38px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 8px 10px;
+      background: #fff;
+      color: var(--text);
+    }
+
+    aside input[type="number"],
+    aside input[type="text"],
+    aside input[type="file"],
+    aside textarea {
+      border-color: rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.96);
+    }
+
+    textarea {
+      min-height: 110px;
+      resize: vertical;
+      line-height: 1.45;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    .hint {
+      margin: 8px 0 0;
+      color: #cbd5e1;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .checks {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 13px;
+    }
+
+    .rule-check {
+      justify-content: space-between;
+      padding: 12px;
+      font-size: 16px;
+      font-weight: 800;
+    }
+
+    .rule-name {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .rule-name input {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--primary);
+    }
+
+    .info-btn {
+      width: 28px;
+      height: 28px;
+      min-height: 28px;
+      padding: 0;
+      border-radius: 999px;
+      color: #102a2d;
+      background: #ccfbf1;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      font-size: 14px;
+      font-weight: 900;
+      line-height: 1;
+    }
+
+    .info-btn:hover,
+    .info-btn:focus {
+      color: #ffffff;
+      background: var(--accent);
+      outline: none;
+    }
+
+    .rule-info-box {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 8px;
+      color: #1f2937;
+      background: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      line-height: 1.55;
+      font-size: var(--rule-info-font-size);
+    }
+
+    .rule-info-box strong {
+      display: block;
+      margin-bottom: 6px;
+      color: var(--primary-2);
+      font-size: calc(var(--rule-info-font-size) + 1px);
+    }
+
+    .rule-info-box ol {
+      margin: 6px 0 0;
+      padding-left: 18px;
+    }
+
+    .rule-info-box li {
+      margin: 3px 0;
+    }
+
+    .actions {
+      display: grid;
+      gap: 10px;
+    }
+
+    .actions.two-col {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .font-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+      color: #cbd5e1;
+      font-size: 12px;
+    }
+
+    .font-buttons {
+      display: inline-flex;
+      gap: 6px;
+    }
+
+    .font-buttons button {
+      width: 32px;
+      height: 30px;
+      min-height: 30px;
+      padding: 0;
+      color: #102a2d;
+      background: #ccfbf1;
+      font-weight: 900;
+    }
+
+    .source-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .source-tab {
+      min-height: 38px;
+      padding: 8px;
+      color: #dbeafe;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-size: 13px;
+    }
+
+    .source-tab.active {
+      color: #102a2d;
+      background: #ccfbf1;
+      border-color: #99f6e4;
+    }
+
+    .source-pane {
+      display: none;
+    }
+
+    .source-pane.active {
+      display: block;
+    }
+
+    .compact-actions {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    button {
+      min-height: 40px;
+      border: 0;
+      border-radius: 6px;
+      cursor: pointer;
+      color: #fff;
+      background: var(--primary);
+      padding: 9px 12px;
+      transition: transform 0.12s ease, background 0.12s ease;
+      font-weight: 700;
+    }
+
+    button:hover {
+      background: var(--primary-2);
+    }
+
+    button:active {
+      transform: translateY(1px);
+    }
+
+    button.secondary {
+      color: var(--text);
+      background: #e8eef5;
+      border: 1px solid var(--line);
+    }
+
+    button.secondary:hover {
+      background: #dfe7f0;
+    }
+
+    button.subtle {
+      color: #e5eef1;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+
+    button.subtle:hover {
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    button.warn {
+      background: var(--accent);
+    }
+
+    button.warn:hover {
+      background: #92400e;
+    }
+
+    main {
+      padding: 28px;
+      overflow: auto;
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: end;
+      gap: 20px;
+      margin-bottom: 22px;
+      padding: 22px 0 4px;
+    }
+
+    .hero h2 {
+      margin: 0;
+      font-size: 30px;
+      line-height: 1.25;
+      letter-spacing: 0;
+    }
+
+    .hero p {
+      margin: 8px 0 0;
+      max-width: 760px;
+      color: var(--muted);
+      line-height: 1.7;
+    }
+
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(140px, 1fr));
+      gap: 12px;
+      min-width: 420px;
+    }
+
+    .summary-item {
+      padding: 14px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+    }
+
+    .summary-item span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 6px;
+    }
+
+    .summary-item strong {
+      display: block;
+      font-size: 22px;
+      color: var(--primary-2);
+    }
+
+    .section {
+      margin-bottom: 22px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+      padding: 18px;
+    }
+
+    .topline {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .status {
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .status strong {
+      color: var(--ok);
+    }
+
+    .data-status {
+      display: inline-flex;
+      align-items: center;
+      min-height: 28px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      color: #115e59;
+      background: #ccfbf1;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .progress {
+      height: 8px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: #e5e7eb;
+      margin-top: 10px;
+    }
+
+    .progress span {
+      display: block;
+      width: 0%;
+      height: 100%;
+      background: var(--primary);
+      transition: width 0.2s ease;
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 820px;
+    }
+
+    th, td {
+      border-bottom: 1px solid var(--line);
+      padding: 9px 10px;
+      text-align: center;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+
+    th {
+      background: var(--surface-2);
+      font-size: 13px;
+      font-weight: 700;
+      color: #274247;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+
+    tbody tr:nth-child(even) {
+      background: #fbfcfd;
+    }
+
+    tbody tr:hover {
+      background: #f0fdfa;
+    }
+
+    td input {
+      width: 100%;
+      min-width: 96px;
+      border: 1px solid transparent;
+      background: transparent;
+      text-align: center;
+      padding: 6px;
+      border-radius: 5px;
+    }
+
+    td input:focus {
+      outline: none;
+      border-color: var(--primary);
+      background: #fff;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .formula-panel {
+      margin-bottom: 14px;
+      padding: 14px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: #ffffff;
+    }
+
+    .formula-panel h3 {
+      margin: 0 0 10px;
+      color: var(--primary-2);
+      font-size: 16px;
+    }
+
+    .formula-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 10px;
+    }
+
+    .formula-item {
+      padding: 10px;
+      border-radius: 8px;
+      background: #f8fbfb;
+      border: 1px solid #d7e0e5;
+      line-height: 1.55;
+      font-size: 13px;
+    }
+
+    .formula-item strong {
+      display: block;
+      color: var(--text);
+      margin-bottom: 3px;
+    }
+
+    .formula-item code {
+      color: #0f766e;
+      font-family: Consolas, "Courier New", monospace;
+      white-space: normal;
+    }
+
+    .performance-summary {
+      display: none;
+      grid-template-columns: minmax(220px, 0.9fr) minmax(0, 1.4fr);
+      gap: 14px;
+      margin-bottom: 14px;
+      padding: 16px;
+      border-radius: 8px;
+      border: 1px solid #b7d8d2;
+      background: #f0fdfa;
+    }
+
+    .performance-summary.show {
+      display: grid;
+    }
+
+    .summary-recommendation {
+      padding-right: 14px;
+      border-right: 1px solid #b7d8d2;
+    }
+
+    .summary-recommendation span {
+      display: block;
+      color: var(--muted);
+      font-size: 13px;
+      margin-bottom: 6px;
+    }
+
+    .summary-recommendation strong {
+      display: block;
+      color: var(--primary-2);
+      font-size: 28px;
+      line-height: 1.2;
+    }
+
+    .summary-recommendation p {
+      margin: 8px 0 0;
+      color: #274247;
+      line-height: 1.6;
+      font-size: 13px;
+    }
+
+    .summary-winners {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+    }
+
+    .winner-item {
+      padding: 10px;
+      border-radius: 8px;
+      background: #ffffff;
+      border: 1px solid var(--line);
+    }
+
+    .winner-item span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+
+    .winner-item strong {
+      color: var(--text);
+      font-size: 15px;
+    }
+
+    .metric-card {
+      background: #ffffff;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px;
+      box-shadow: 0 8px 18px rgba(31, 41, 55, 0.05);
+    }
+
+    .metric-card h3 {
+      margin: 0 0 10px;
+      font-size: 17px;
+      color: var(--primary-2);
+    }
+
+    .metric-card dl {
+      margin: 0;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px 12px;
+      font-size: 13px;
+    }
+
+    .metric-card dt {
+      color: var(--muted);
+    }
+
+    .metric-card dd {
+      margin: 0;
+      font-weight: 700;
+    }
+
+    .rule-result {
+      margin-top: 18px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      overflow: hidden;
+    }
+
+    .rule-heading {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: center;
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--line);
+      background: #f8fbfb;
+    }
+
+    .rule-heading h3 {
+      margin: 0;
+      font-size: 17px;
+      color: var(--primary-2);
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      min-height: 28px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #ccfbf1;
+      color: #115e59;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .route-map {
+      padding: 16px;
+      border-bottom: 1px solid var(--line);
+      background: #fbfdfd;
+    }
+
+    .route-map-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .route-lane {
+      display: grid;
+      grid-template-columns: 86px minmax(0, 1fr);
+      gap: 12px;
+      align-items: center;
+      padding: 12px 0;
+      border-top: 1px dashed #dbe5e8;
+    }
+
+    .route-lane:first-of-type {
+      border-top: 0;
+    }
+
+    .route-label {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 34px;
+      border-radius: 999px;
+      background: #e0f2fe;
+      color: #075985;
+      font-size: 13px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .route-track {
+      min-width: 0;
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+
+    .route-node {
+      flex: 0 0 154px;
+      border: 1px solid #b7d8d2;
+      border-radius: 8px;
+      background: #ffffff;
+      box-shadow: 0 6px 14px rgba(15, 118, 110, 0.08);
+      overflow: hidden;
+    }
+
+    .route-node.tardy {
+      border-color: #fecaca;
+      box-shadow: 0 6px 14px rgba(185, 28, 28, 0.08);
+    }
+
+    .node-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      background: #ccfbf1;
+      color: #115e59;
+      font-weight: 800;
+      font-size: 13px;
+    }
+
+    .route-node.tardy .node-head {
+      background: #fee2e2;
+      color: #991b1b;
+    }
+
+    .node-body {
+      padding: 8px 10px 10px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .node-body strong {
+      display: block;
+      color: var(--text);
+      font-size: 13px;
+      margin-bottom: 2px;
+    }
+
+    .route-arrow {
+      flex: 0 0 30px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--primary);
+      font-weight: 900;
+      font-size: 20px;
+    }
+
+    .empty-route {
+      color: var(--muted);
+      font-size: 13px;
+      padding: 8px 0;
+    }
+
+    .notice {
+      padding: 10px 12px;
+      border-left: 4px solid var(--accent);
+      background: #fff7ed;
+      color: #7c2d12;
+      border-radius: 6px;
+      line-height: 1.6;
+      font-size: 14px;
+      margin-top: 12px;
+      display: none;
+    }
+
+    .danger {
+      border-left-color: var(--danger);
+      background: #fef2f2;
+      color: #7f1d1d;
+    }
+
+    @media (max-width: 920px) {
+      .app-shell {
+        grid-template-columns: 1fr;
+      }
+
+      aside {
+        position: static;
+        height: auto;
+        max-width: none;
+      }
+
+      .resize-handle {
+        display: none;
+      }
+
+      main {
+        padding: 16px;
+      }
+
+      .hero {
+        grid-template-columns: 1fr;
+      }
+
+      .summary-strip {
+        min-width: 0;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .performance-summary {
+        grid-template-columns: 1fr;
+      }
+
+      .summary-recommendation {
+        padding-right: 0;
+        padding-bottom: 12px;
+        border-right: 0;
+        border-bottom: 1px solid #b7d8d2;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside>
+      <div class="brand">
+        <h1>OHT 派工排程工具</h1>
+        <p>匯入或輸入任務資料，依 EDD、SPT、FCFS、LPT 產生排程與績效比較。</p>
+      </div>
+
+      <div class="panel">
+        <h2>排程設定</h2>
+        <div class="field">
+          <label for="ohtCount">OHT 數量</label>
+          <input id="ohtCount" type="number" min="1" step="1" value="3">
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>資料來源</h2>
+        <div class="source-tabs" role="tablist" aria-label="資料來源">
+          <button class="source-tab active" type="button" data-source-tab="photo">照片 OCR</button>
+          <button class="source-tab" type="button" data-source-tab="file">檔案匯入</button>
+          <button class="source-tab" type="button" data-source-tab="paste">貼上資料</button>
+        </div>
+
+        <div class="source-pane active" data-source-pane="photo">
+          <div class="field">
+            <label for="imageInput">選擇排程表照片</label>
+            <input id="imageInput" type="file" accept="image/*">
+            <label class="check" style="margin-top: 10px;">
+              <input id="enhanceOcrInput" type="checkbox" checked> OCR 前圖片強化
+            </label>
+            <p class="hint">若 OCR 不穩，建議改用 Excel 範本匯入。</p>
+          </div>
+          <div class="actions">
+            <button id="ocrBtn" type="button">辨識照片並帶入表格</button>
+          </div>
+        </div>
+
+        <div class="source-pane" data-source-pane="file">
+          <div class="field">
+            <label for="dataFileInput">選擇 Excel / CSV / JSON</label>
+            <input id="dataFileInput" type="file" accept=".csv,.json,.xlsx,.xls,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel">
+            <p class="hint">欄位：任務、LOT、可開始時間、搬運時間、需求到達時間。</p>
+          </div>
+          <div class="actions">
+            <button id="importDataBtn" type="button">匯入選擇檔案</button>
+          </div>
+        </div>
+
+        <div class="source-pane" data-source-pane="paste">
+          <div class="field">
+            <label for="csvPasteInput">貼上 CSV 資料</label>
+            <textarea id="csvPasteInput" placeholder="任務,LOT,可開始時間,搬運時間,需求到達時間&#10;T1,L001,0,12,30&#10;T2,L002,0,8,20"></textarea>
+          </div>
+          <div class="actions">
+            <button id="pasteCsvBtn" type="button">解析貼上資料</button>
+          </div>
+        </div>
+
+        <div class="actions two-col compact-actions">
+          <button id="templateBtn" type="button" class="subtle">下載範本</button>
+          <button id="saveDataBtn" type="button" class="subtle">保存資料</button>
+          <button id="loadSavedBtn" type="button" class="subtle">載入保存</button>
+          <button id="downloadDataBtn" type="button" class="subtle">下載 CSV</button>
+          <button id="clearSavedBtn" type="button" class="subtle">清除保存</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>派工規則</h2>
+        <div class="checks">
+          <label class="check rule-check">
+            <span class="rule-name"><input type="checkbox" value="EDD" checked> EDD</span>
+            <button class="info-btn" type="button" data-rule-info="EDD" aria-label="EDD 規則說明">i</button>
+          </label>
+          <label class="check rule-check">
+            <span class="rule-name"><input type="checkbox" value="SPT" checked> SPT</span>
+            <button class="info-btn" type="button" data-rule-info="SPT" aria-label="SPT 規則說明">i</button>
+          </label>
+          <label class="check rule-check">
+            <span class="rule-name"><input type="checkbox" value="FCFS" checked> FCFS</span>
+            <button class="info-btn" type="button" data-rule-info="FCFS" aria-label="FCFS 規則說明">i</button>
+          </label>
+          <label class="check rule-check">
+            <span class="rule-name"><input type="checkbox" value="LPT" checked> LPT</span>
+            <button class="info-btn" type="button" data-rule-info="LPT" aria-label="LPT 規則說明">i</button>
+          </label>
+        </div>
+        <div id="ruleInfoBox" class="rule-info-box"></div>
+        <div class="font-controls">
+          <span>說明文字大小</span>
+          <div class="font-buttons">
+            <button id="ruleFontSmallBtn" type="button" aria-label="縮小規則說明文字">A-</button>
+            <button id="ruleFontLargeBtn" type="button" aria-label="放大規則說明文字">A+</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="sampleBtn" type="button" class="secondary">載入範例資料</button>
+        <button id="scheduleBtn" type="button" class="warn">產生排程</button>
+        <button id="exportResultBtn" type="button">匯出排程 Excel</button>
+      </div>
+    </aside>
+    <div id="resizeHandle" class="resize-handle" role="separator" aria-label="調整左側控制列寬度" aria-orientation="vertical"></div>
+
+    <main>
+      <header class="hero">
+        <div>
+          <h2>即時計算 OHT 派工結果</h2>
+          <p>所有排程與績效指標會直接呈現在此頁。可匯入 Excel / CSV / JSON，也可以手動輸入並保存資料，下次開啟會自動載入。</p>
+        </div>
+        <div class="summary-strip">
+          <div class="summary-item">
+            <span>任務數</span>
+            <strong id="taskCountSummary">0</strong>
+          </div>
+          <div class="summary-item">
+            <span>OHT 數量</span>
+            <strong id="ohtCountSummary">3</strong>
+          </div>
+          <div class="summary-item">
+            <span>規則數</span>
+            <strong id="ruleCountSummary">4</strong>
+          </div>
+        </div>
+      </header>
+
+      <section class="section">
+        <div class="topline">
+          <h2>OCR 狀態</h2>
+          <span class="status" id="statusText">尚未開始</span>
+        </div>
+        <div class="progress"><span id="progressBar"></span></div>
+        <div id="notice" class="notice"></div>
+      </section>
+
+      <section class="section">
+        <div class="topline">
+          <h2>任務資料</h2>
+          <span class="data-status" id="dataStatus">尚未保存</span>
+        </div>
+        <div class="table-wrap">
+          <table id="taskTable"></table>
+        </div>
+        <div class="toolbar">
+          <button id="addRowBtn" type="button" class="secondary">新增任務</button>
+          <button id="clearRowsBtn" type="button" class="secondary">清空任務</button>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="topline">
+          <h2>績效比較</h2>
+          <span class="status" id="resultStatus">尚未產生</span>
+        </div>
+        <div id="performanceSummary" class="performance-summary"></div>
+        <div class="formula-panel">
+          <h3>績效指標計算公式</h3>
+          <div class="formula-grid" id="formulaGrid"></div>
+        </div>
+        <div class="metric-grid" id="metricCards"></div>
+        <div class="table-wrap">
+          <table id="metricsTable"></table>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="topline">
+          <h2>各規則排程結果</h2>
+          <span class="status">直接於網頁檢視</span>
+        </div>
+        <div id="scheduleResults"></div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const taskColumns = ["任務", "LOT", "可開始時間", "搬運時間", "需求到達時間"];
+    const scheduleColumns = ["順序", "任務", "LOT", "OHT", "派工規則", "起始時間", "搬運時間", "結束時間", "需求到達時間", "延遲時間"];
+    const storageKey = "oht_scheduler_tasks_v1";
+    const sidebarWidthKey = "oht_scheduler_sidebar_width_v1";
+    const ruleInfoFontSizeKey = "oht_scheduler_rule_info_font_size_v1";
+    const metricFormulas = [
+      {
+        name: "總完成時間 Makespan",
+        formula: "max(所有任務的結束時間)",
+        description: "代表整批任務全部完成所需的總時間。"
+      },
+      {
+        name: "總延遲時間 Total Tardiness",
+        formula: "sum(每筆任務的延遲時間)",
+        description: "把所有任務的延遲時間加總。"
+      },
+      {
+        name: "平均延遲時間 Average Tardiness",
+        formula: "總延遲時間 / 任務數",
+        description: "平均每筆任務延遲多久。"
+      },
+      {
+        name: "最大延遲時間 Maximum Tardiness",
+        formula: "max(所有任務的延遲時間)",
+        description: "找出延遲最嚴重的那一筆任務。"
+      },
+      {
+        name: "延遲任務數 Number of Tardy Jobs",
+        formula: "count(延遲時間 > 0 的任務)",
+        description: "計算有逾期的任務數量。"
+      },
+      {
+        name: "平均完成時間 Average Completion Time",
+        formula: "sum(所有任務的結束時間) / 任務數",
+        description: "平均任務完成時間，越小代表任務越早被完成。"
+      },
+      {
+        name: "單筆任務延遲時間",
+        formula: "max(0, 結束時間 - 需求到達時間)",
+        description: "若任務準時或提早完成，延遲時間為 0。"
+      }
+    ];
+    const metricColumns = [
+      "派工規則",
+      "總完成時間 Makespan",
+      "總延遲時間 Total Tardiness",
+      "平均延遲時間 Average Tardiness",
+      "最大延遲時間 Maximum Tardiness",
+      "延遲任務數 Number of Tardy Jobs",
+      "平均完成時間 Average Completion Time"
+    ];
+
+    let tasks = [];
+    let schedules = {};
+    let comparison = [];
+
+    const taskTable = document.getElementById("taskTable");
+    const metricsTable = document.getElementById("metricsTable");
+    const metricCards = document.getElementById("metricCards");
+    const scheduleResults = document.getElementById("scheduleResults");
+    const performanceSummary = document.getElementById("performanceSummary");
+    const formulaGrid = document.getElementById("formulaGrid");
+    const statusText = document.getElementById("statusText");
+    const progressBar = document.getElementById("progressBar");
+    const notice = document.getElementById("notice");
+    const resultStatus = document.getElementById("resultStatus");
+    const dataStatus = document.getElementById("dataStatus");
+    const taskCountSummary = document.getElementById("taskCountSummary");
+    const ohtCountSummary = document.getElementById("ohtCountSummary");
+    const ruleCountSummary = document.getElementById("ruleCountSummary");
+    const resizeHandle = document.getElementById("resizeHandle");
+    const ruleInfoBox = document.getElementById("ruleInfoBox");
+
+    const ruleInfo = {
+      EDD: {
+        title: "EDD：最早需求到達時間優先",
+        summary: "每次先選最早空下來的 OHT，再從當下已可開始的任務中，選需求到達時間最早者。",
+        steps: [
+          "看哪一台 OHT 最早完成。",
+          "找出可開始時間 ≤ 目前時間的任務。",
+          "在可做任務裡選需求到達時間最早的任務。",
+          "計算開始、結束與延遲時間。"
+        ]
+      },
+      SPT: {
+        title: "SPT：最短搬運時間優先",
+        summary: "每次先選最早空下來的 OHT，再從當下已可開始的任務中，選搬運時間最短者。",
+        steps: [
+          "看哪一台 OHT 最早完成。",
+          "找出可開始時間 ≤ 目前時間的任務。",
+          "在可做任務裡選搬運時間最短的任務。",
+          "計算開始、結束與延遲時間。"
+        ]
+      },
+      FCFS: {
+        title: "FCFS：最早可開始時間優先",
+        summary: "每次先選最早空下來的 OHT，再從當下已可開始的任務中，選可開始時間最早者。",
+        steps: [
+          "看哪一台 OHT 最早完成。",
+          "找出可開始時間 ≤ 目前時間的任務。",
+          "在可做任務裡選可開始時間最早的任務。",
+          "計算開始、結束與延遲時間。"
+        ]
+      },
+      LPT: {
+        title: "LPT：最長搬運時間優先",
+        summary: "每次先選最早空下來的 OHT，再從當下已可開始的任務中，選搬運時間最長者。",
+        steps: [
+          "看哪一台 OHT 最早完成。",
+          "找出可開始時間 ≤ 目前時間的任務。",
+          "在可做任務裡選搬運時間最長的任務。",
+          "計算開始、結束與延遲時間。"
+        ]
+      }
+    };
+
+    function clamp(value, min, max) {
+      return Math.min(Math.max(value, min), max);
+    }
+
+    function setSidebarWidth(width) {
+      const nextWidth = clamp(Math.round(width), 280, 520);
+      document.documentElement.style.setProperty("--sidebar-width", `${nextWidth}px`);
+      localStorage.setItem(sidebarWidthKey, String(nextWidth));
+    }
+
+    function restoreSidebarWidth() {
+      const savedWidth = Number(localStorage.getItem(sidebarWidthKey));
+      if (Number.isFinite(savedWidth)) {
+        setSidebarWidth(savedWidth);
+      }
+    }
+
+    function setRuleInfoFontSize(size) {
+      const nextSize = clamp(Number(size), 12, 20);
+      document.documentElement.style.setProperty("--rule-info-font-size", `${nextSize}px`);
+      localStorage.setItem(ruleInfoFontSizeKey, String(nextSize));
+    }
+
+    function adjustRuleInfoFontSize(delta) {
+      const current = Number(localStorage.getItem(ruleInfoFontSizeKey)) || 14;
+      setRuleInfoFontSize(current + delta);
+    }
+
+    function restoreRuleInfoFontSize() {
+      const savedSize = Number(localStorage.getItem(ruleInfoFontSizeKey));
+      if (Number.isFinite(savedSize)) {
+        setRuleInfoFontSize(savedSize);
+      }
+    }
+
+    function renderRuleInfo(rule) {
+      const info = ruleInfo[rule] ?? ruleInfo.EDD;
+      ruleInfoBox.innerHTML = `
+        <strong>${escapeHtml(info.title)}</strong>
+        <span>${escapeHtml(info.summary)}</span>
+        <ol>
+          ${info.steps.map(step => `<li>${escapeHtml(step)}</li>`).join("")}
+        </ol>
+      `;
+    }
+
+    function switchSourceTab(tabName) {
+      document.querySelectorAll("[data-source-tab]").forEach(button => {
+        button.classList.toggle("active", button.dataset.sourceTab === tabName);
+      });
+      document.querySelectorAll("[data-source-pane]").forEach(pane => {
+        pane.classList.toggle("active", pane.dataset.sourcePane === tabName);
+      });
+    }
+
+    function setNotice(message, danger = false) {
+      notice.textContent = message;
+      notice.className = danger ? "notice danger" : "notice";
+      notice.style.display = message ? "block" : "none";
+    }
+
+    function setDataStatus(message) {
+      dataStatus.textContent = message;
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function resetResults() {
+      schedules = {};
+      comparison = [];
+      renderPlainTable(metricsTable, [], metricColumns);
+      performanceSummary.classList.remove("show");
+      performanceSummary.innerHTML = "";
+      metricCards.innerHTML = "";
+      scheduleResults.innerHTML = "";
+      resultStatus.textContent = "尚未產生";
+    }
+
+    function formatNumber(value) {
+      const number = Number(value);
+      if (!Number.isFinite(number)) return value ?? "";
+      return Number.isInteger(number) ? String(number) : number.toFixed(2);
+    }
+
+    function updateSummary() {
+      taskCountSummary.textContent = String(tasks.length);
+      ohtCountSummary.textContent = String(document.getElementById("ohtCount").value || 0);
+      ruleCountSummary.textContent = String(selectedRules().length);
+    }
+
+    function renderEditableTable() {
+      const header = `<thead><tr>${taskColumns.map(col => `<th>${col}</th>`).join("")}<th>操作</th></tr></thead>`;
+      const body = tasks.map((row, rowIndex) => {
+        const cells = taskColumns.map(col => {
+          const type = ["可開始時間", "搬運時間", "需求到達時間"].includes(col) ? "number" : "text";
+          return `<td><input data-row="${rowIndex}" data-col="${col}" type="${type}" value="${escapeHtml(row[col])}"></td>`;
+        }).join("");
+        return `<tr>${cells}<td><button class="secondary" data-delete="${rowIndex}" type="button">刪除</button></td></tr>`;
+      }).join("");
+      taskTable.innerHTML = `${header}<tbody>${body}</tbody>`;
+      updateSummary();
+    }
+
+    function renderPlainTable(element, rows, columns) {
+      const header = `<thead><tr>${columns.map(col => `<th>${col}</th>`).join("")}</tr></thead>`;
+      const body = rows.map(row => {
+        return `<tr>${columns.map(col => `<td>${escapeHtml(formatNumber(row[col]))}</td>`).join("")}</tr>`;
+      }).join("");
+      element.innerHTML = `${header}<tbody>${body}</tbody>`;
+    }
+
+    function renderMetricCards(rows) {
+      metricCards.innerHTML = rows.map(row => `
+        <article class="metric-card">
+          <h3>${row["派工規則"]}</h3>
+          <dl>
+            <dt>Makespan</dt><dd>${escapeHtml(formatNumber(row["總完成時間 Makespan"]))}</dd>
+            <dt>總延遲</dt><dd>${escapeHtml(formatNumber(row["總延遲時間 Total Tardiness"]))}</dd>
+            <dt>平均延遲</dt><dd>${escapeHtml(formatNumber(row["平均延遲時間 Average Tardiness"]))}</dd>
+            <dt>最大延遲</dt><dd>${escapeHtml(formatNumber(row["最大延遲時間 Maximum Tardiness"]))}</dd>
+            <dt>延遲任務</dt><dd>${escapeHtml(formatNumber(row["延遲任務數 Number of Tardy Jobs"]))}</dd>
+            <dt>平均完成</dt><dd>${escapeHtml(formatNumber(row["平均完成時間 Average Completion Time"]))}</dd>
+          </dl>
+        </article>
+      `).join("");
+    }
+
+    function renderMetricFormulas() {
+      formulaGrid.innerHTML = metricFormulas.map(item => `
+        <div class="formula-item">
+          <strong>${escapeHtml(item.name)}</strong>
+          <code>${escapeHtml(item.formula)}</code>
+          <div>${escapeHtml(item.description)}</div>
+        </div>
+      `).join("");
+    }
+
+    function bestByMetric(rows, metric, lowerIsBetter = true) {
+      const validRows = rows.filter(row => Number.isFinite(Number(row[metric])));
+      if (!validRows.length) return [];
+      const values = validRows.map(row => Number(row[metric]));
+      const bestValue = lowerIsBetter ? Math.min(...values) : Math.max(...values);
+      return validRows
+        .filter(row => Number(row[metric]) === bestValue)
+        .map(row => row["派工規則"]);
+    }
+
+    function renderPerformanceSummary(rows) {
+      if (!rows.length) {
+        performanceSummary.classList.remove("show");
+        performanceSummary.innerHTML = "";
+        return;
+      }
+
+      const metricDefinitions = [
+        ["總完成時間 Makespan", "Makespan 最短"],
+        ["總延遲時間 Total Tardiness", "總延遲最少"],
+        ["平均延遲時間 Average Tardiness", "平均延遲最少"],
+        ["最大延遲時間 Maximum Tardiness", "最大延遲最少"],
+        ["延遲任務數 Number of Tardy Jobs", "延遲任務最少"],
+        ["平均完成時間 Average Completion Time", "平均完成時間最短"],
+      ];
+      const scores = Object.fromEntries(rows.map(row => [row["派工規則"], 0]));
+      const winners = metricDefinitions.map(([metric, label]) => {
+        const winnerRules = bestByMetric(rows, metric, true);
+        winnerRules.forEach(rule => {
+          scores[rule] += 1 / winnerRules.length;
+        });
+        return { metric, label, rules: winnerRules };
+      });
+
+      const maxScore = Math.max(...Object.values(scores));
+      const recommendedRules = Object.entries(scores)
+        .filter(([, score]) => score === maxScore)
+        .map(([rule]) => rule);
+      const recommendedText = recommendedRules.join(" / ");
+
+      performanceSummary.classList.add("show");
+      performanceSummary.innerHTML = `
+        <div class="summary-recommendation">
+          <span>建議採用規則</span>
+          <strong>${escapeHtml(recommendedText)}</strong>
+          <p>依照 6 個績效指標統計，取得最多最佳指標的規則會被列為建議。若多個規則並列，代表目前資料下表現相近。</p>
+        </div>
+        <div class="summary-winners">
+          ${winners.map(item => `
+            <div class="winner-item">
+              <span>${escapeHtml(item.label)}</span>
+              <strong>${escapeHtml(item.rules.join(" / "))}</strong>
+            </div>
+          `).join("")}
+        </div>
+      `;
+    }
+
+    function renderRouteMap(rows) {
+      const grouped = rows.reduce((accumulator, row) => {
+        if (!accumulator[row.OHT]) accumulator[row.OHT] = [];
+        accumulator[row.OHT].push(row);
+        return accumulator;
+      }, {});
+      const lanes = Object.keys(grouped).sort((a, b) => {
+        const left = Number(String(a).replace(/\D/g, ""));
+        const right = Number(String(b).replace(/\D/g, ""));
+        return left - right || a.localeCompare(b);
+      });
+
+      if (lanes.length === 0) {
+        return `<div class="route-map"><div class="empty-route">尚無路徑資料</div></div>`;
+      }
+
+      return `
+        <div class="route-map">
+          <div class="route-map-title">
+            <span>OHT 任務路徑圖</span>
+            <span>節點順序依排程結果排列，紅色代表延遲任務</span>
+          </div>
+          ${lanes.map(oht => {
+            const nodes = grouped[oht].sort((a, b) => a["順序"] - b["順序"]);
+            return `
+              <div class="route-lane">
+                <div class="route-label">${escapeHtml(oht)}</div>
+                <div class="route-track">
+                  ${nodes.map((row, index) => `
+                    ${index > 0 ? `<div class="route-arrow">→</div>` : ""}
+                    <div class="route-node ${row["延遲時間"] > 0 ? "tardy" : ""}">
+                      <div class="node-head">
+                        <span>${escapeHtml(row["任務"])}</span>
+                        <span>#${escapeHtml(row["順序"])}</span>
+                      </div>
+                      <div class="node-body">
+                        <strong>${escapeHtml(row["LOT"])}</strong>
+                        <span>${escapeHtml(formatNumber(row["起始時間"]))} - ${escapeHtml(formatNumber(row["結束時間"]))}</span><br>
+                        <span>搬運 ${escapeHtml(formatNumber(row["搬運時間"]))} / 延遲 ${escapeHtml(formatNumber(row["延遲時間"]))}</span>
+                      </div>
+                    </div>
+                  `).join("")}
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    }
+
+    function renderScheduleResults() {
+      scheduleResults.innerHTML = Object.entries(schedules).map(([rule, rows]) => `
+        <article class="rule-result">
+          <div class="rule-heading">
+            <h3>${escapeHtml(rule)} 排程結果</h3>
+            <span class="pill">${rows.length} 筆任務</span>
+          </div>
+          ${renderRouteMap(rows)}
+          <div class="table-wrap">
+            <table>
+              <thead><tr>${scheduleColumns.map(col => `<th>${col}</th>`).join("")}</tr></thead>
+              <tbody>
+                ${rows.map(row => `<tr>${scheduleColumns.map(col => `<td>${escapeHtml(formatNumber(row[col]))}</td>`).join("")}</tr>`).join("")}
+              </tbody>
+            </table>
+          </div>
+        </article>
+      `).join("");
+    }
+
+    function readTasksFromTable() {
+      const nextTasks = tasks.map(row => ({ ...row }));
+      taskTable.querySelectorAll("input[data-row]").forEach(input => {
+        const rowIndex = Number(input.dataset.row);
+        const column = input.dataset.col;
+        nextTasks[rowIndex][column] = input.value.trim();
+      });
+      tasks = nextTasks;
+    }
+
+    function normalizeImportedRows(rows) {
+      if (!Array.isArray(rows)) return [];
+      return rows
+        .map(row => ({
+          "任務": row["任務"] ?? row.task ?? row.Task ?? "",
+          "LOT": row["LOT"] ?? row.lot ?? row.Lot ?? "",
+          "可開始時間": row["可開始時間"] ?? row.readyTime ?? row.ready_time ?? "",
+          "搬運時間": row["搬運時間"] ?? row.processingTime ?? row.processing_time ?? "",
+          "需求到達時間": row["需求到達時間"] ?? row.dueTime ?? row.due_time ?? ""
+        }))
+        .filter(row => taskColumns.some(column => String(row[column] ?? "").trim() !== ""));
+    }
+
+    function parseCsv(text) {
+      const rows = [];
+      let current = "";
+      let row = [];
+      let inQuotes = false;
+
+      for (let index = 0; index < text.length; index += 1) {
+        const char = text[index];
+        const next = text[index + 1];
+
+        if (char === '"' && inQuotes && next === '"') {
+          current += '"';
+          index += 1;
+        } else if (char === '"') {
+          inQuotes = !inQuotes;
+        } else if (char === "," && !inQuotes) {
+          row.push(current.trim());
+          current = "";
+        } else if ((char === "\n" || char === "\r") && !inQuotes) {
+          if (char === "\r" && next === "\n") index += 1;
+          row.push(current.trim());
+          if (row.some(value => value !== "")) rows.push(row);
+          row = [];
+          current = "";
+        } else {
+          current += char;
+        }
+      }
+
+      row.push(current.trim());
+      if (row.some(value => value !== "")) rows.push(row);
+      if (rows.length === 0) return [];
+
+      const headers = rows[0].map(header => header.replace(/^\uFEFF/, "").trim());
+      return rows.slice(1).map(values => {
+        const item = {};
+        headers.forEach((header, index) => {
+          item[header] = values[index] ?? "";
+        });
+        return item;
+      });
+    }
+
+    function tasksToCsv() {
+      readTasksFromTable();
+      const escapeCsv = value => {
+        const text = String(value ?? "");
+        return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+      };
+      const lines = [taskColumns.join(",")];
+      tasks.forEach(row => {
+        lines.push(taskColumns.map(column => escapeCsv(row[column])).join(","));
+      });
+      return lines.join("\r\n");
+    }
+
+    async function parseExcelFile(file) {
+      if (!window.XLSX) {
+        throw new Error("Excel 匯入套件尚未載入，請確認網路連線後重新開啟網頁。");
+      }
+
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: "array" });
+      const firstSheetName = workbook.SheetNames[0];
+      if (!firstSheetName) throw new Error("Excel 檔案沒有工作表。");
+
+      const worksheet = workbook.Sheets[firstSheetName];
+      return XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+    }
+
+    function persistTasks(showMessage = true) {
+      readTasksFromTable();
+      localStorage.setItem(storageKey, JSON.stringify(tasks));
+      setDataStatus(`已保存 ${tasks.length} 筆`);
+      if (showMessage) setNotice(`已保存 ${tasks.length} 筆任務資料。`);
+    }
+
+    function loadPersistedTasks(showMessage = true) {
+      const saved = localStorage.getItem(storageKey);
+      if (!saved) {
+        if (showMessage) setNotice("目前沒有保存的任務資料。", true);
+        return false;
+      }
+
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed)) throw new Error("保存資料格式不正確。");
+      tasks = normalizeImportedRows(parsed);
+      renderEditableTable();
+      resetResults();
+      setDataStatus(`已載入保存 ${tasks.length} 筆`);
+      if (showMessage) setNotice(`已載入保存的 ${tasks.length} 筆任務資料。`);
+      return true;
+    }
+
+    async function importDataFile() {
+      const file = document.getElementById("dataFileInput").files[0];
+      if (!file) {
+        setNotice("請先選擇要匯入的 CSV 或 JSON 檔案。", true);
+        return;
+      }
+
+      try {
+        const lowerName = file.name.toLowerCase();
+        let rawRows;
+
+        if (lowerName.endsWith(".xlsx") || lowerName.endsWith(".xls")) {
+          rawRows = await parseExcelFile(file);
+        } else {
+          const text = await file.text();
+          rawRows = lowerName.endsWith(".json") ? JSON.parse(text) : parseCsv(text);
+        }
+
+        const imported = normalizeImportedRows(Array.isArray(rawRows) ? rawRows : rawRows.tasks);
+
+        if (!imported.length) {
+          throw new Error("匯入檔案沒有可用資料，請確認欄位名稱是否為：任務、LOT、可開始時間、搬運時間、需求到達時間。");
+        }
+
+        tasks = imported;
+        renderEditableTable();
+        resetResults();
+        persistTasks(false);
+        setNotice(`已匯入並保存 ${tasks.length} 筆任務資料。`);
+      } catch (error) {
+        setNotice(`匯入失敗：${error.message}`, true);
+      }
+    }
+
+    function importPastedCsv() {
+      try {
+        const text = document.getElementById("csvPasteInput").value.trim();
+        if (!text) {
+          setNotice("請先貼上 CSV 資料。", true);
+          return;
+        }
+
+        const imported = normalizeImportedRows(parseCsv(text));
+        if (!imported.length) {
+          throw new Error("貼上的 CSV 沒有可用資料，請確認第一列欄位名稱。");
+        }
+
+        tasks = imported;
+        renderEditableTable();
+        resetResults();
+        persistTasks(false);
+        setNotice(`已匯入並保存貼上的 ${tasks.length} 筆任務資料。`);
+      } catch (error) {
+        setNotice(`貼上 CSV 匯入失敗：${error.message}`, true);
+      }
+    }
+
+    function downloadCurrentData() {
+      if (!tasks.length) {
+        setNotice("目前沒有任務資料可下載。", true);
+        return;
+      }
+
+      const blob = new Blob([tasksToCsv()], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "oht_tasks.csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setNotice("已下載目前任務資料 CSV。");
+    }
+
+    function downloadExcelTemplate() {
+      if (!window.XLSX) {
+        setNotice("Excel 範本套件尚未載入，請確認網路連線後重新開啟網頁。", true);
+        return;
+      }
+
+      const workbook = XLSX.utils.book_new();
+      const taskRows = [
+        taskColumns,
+        ["T1", "L001", 0, 12, 30],
+        ["T2", "L002", 0, 8, 20],
+        ["T3", "L003", 5, 15, 40],
+        ["T4", "L004", 10, 6, 28],
+        ["T5", "L005", 12, 20, 55],
+      ];
+      const guideRows = [
+        ["OHT 任務資料匯入範本"],
+        [],
+        ["欄位", "說明"],
+        ["任務", "任務名稱或編號，例如 T1。"],
+        ["LOT", "批號或 LOT 編號，例如 L001。"],
+        ["可開始時間", "任務可開始執行的時間，請輸入數字。"],
+        ["搬運時間", "OHT 搬運所需時間，請輸入非負數字。"],
+        ["需求到達時間", "任務期望完成或到達時間，請輸入數字。"],
+        [],
+        ["使用步驟", ""],
+        ["1", "開啟「任務資料」工作表。"],
+        ["2", "保留第 1 列欄位名稱，從第 2 列開始輸入任務。"],
+        ["3", "儲存 Excel 檔案。"],
+        ["4", "回到網頁工具，使用「匯入資料」選取此檔案。"],
+      ];
+
+      const taskSheet = XLSX.utils.aoa_to_sheet(taskRows);
+      const guideSheet = XLSX.utils.aoa_to_sheet(guideRows);
+      taskSheet["!cols"] = [
+        { wch: 16 },
+        { wch: 16 },
+        { wch: 16 },
+        { wch: 16 },
+        { wch: 18 },
+      ];
+      guideSheet["!cols"] = [{ wch: 18 }, { wch: 54 }];
+
+      XLSX.utils.book_append_sheet(workbook, taskSheet, "任務資料");
+      XLSX.utils.book_append_sheet(workbook, guideSheet, "填寫說明");
+      XLSX.writeFile(workbook, "oht_task_import_template.xlsx");
+      setNotice("已下載 Excel 匯入範本。");
+    }
+
+    function applySheetWidths(sheet, widths) {
+      sheet["!cols"] = widths.map(width => ({ wch: width }));
+    }
+
+    function exportScheduleExcel() {
+      if (!window.XLSX) {
+        setNotice("Excel 匯出套件尚未載入，請確認網路連線後重新開啟網頁。", true);
+        return;
+      }
+      if (!comparison.length || Object.keys(schedules).length === 0) {
+        setNotice("請先產生排程，再匯出 Excel。", true);
+        return;
+      }
+
+      const workbook = XLSX.utils.book_new();
+      const comparisonSheet = XLSX.utils.json_to_sheet(comparison, { header: metricColumns });
+      applySheetWidths(comparisonSheet, [12, 22, 26, 28, 28, 28, 30]);
+      XLSX.utils.book_append_sheet(workbook, comparisonSheet, "績效比較");
+
+      const formulaRows = [
+        ["指標", "計算公式", "說明"],
+        ...metricFormulas.map(item => [item.name, item.formula, item.description])
+      ];
+      const formulaSheet = XLSX.utils.aoa_to_sheet(formulaRows);
+      applySheetWidths(formulaSheet, [28, 36, 42]);
+      XLSX.utils.book_append_sheet(workbook, formulaSheet, "計算公式");
+
+      Object.entries(schedules).forEach(([rule, rows]) => {
+        const sheet = XLSX.utils.json_to_sheet(rows, { header: scheduleColumns });
+        applySheetWidths(sheet, [8, 14, 14, 12, 12, 12, 12, 12, 16, 12]);
+        XLSX.utils.book_append_sheet(workbook, sheet, `${rule}排程結果`);
+      });
+
+      XLSX.writeFile(workbook, "oht_schedule_result.xlsx");
+      setNotice("已匯出排程結果 Excel。");
+    }
+
+    function selectedRules() {
+      return Array.from(document.querySelectorAll(".checks input:checked")).map(input => input.value);
+    }
+
+    function validateTasks() {
+      readTasksFromTable();
+      const cleaned = tasks.map((row, index) => {
+        const task = String(row["任務"] ?? "").trim();
+        const lot = String(row["LOT"] ?? "").trim();
+        const ready = Number(row["可開始時間"]);
+        const process = Number(row["搬運時間"]);
+        const due = Number(row["需求到達時間"]);
+
+        if (!task || !lot || !Number.isFinite(ready) || !Number.isFinite(process) || !Number.isFinite(due)) {
+          throw new Error(`第 ${index + 1} 列資料不完整，請確認任務、LOT、可開始時間、搬運時間、需求到達時間。`);
+        }
+        if (process < 0) {
+          throw new Error(`第 ${index + 1} 列搬運時間不可小於 0。`);
+        }
+
+        return {
+          "任務": task,
+          "LOT": lot,
+          "可開始時間": ready,
+          "搬運時間": process,
+          "需求到達時間": due
+        };
+      });
+
+      if (cleaned.length === 0) {
+        throw new Error("請先建立或辨識至少一筆任務資料。");
+      }
+      return cleaned;
+    }
+
+    function sortByRule(rows, rule) {
+      const copy = [...rows];
+      const compareText = (a, b) => String(a).localeCompare(String(b), "zh-Hant");
+      const tieBreak = (a, b) =>
+        (a["需求到達時間"] - b["需求到達時間"]) ||
+        (a["可開始時間"] - b["可開始時間"]) ||
+        (a["搬運時間"] - b["搬運時間"]) ||
+        compareText(a["任務"], b["任務"]);
+
+      copy.sort((a, b) => {
+        if (rule === "EDD") {
+          return (a["需求到達時間"] - b["需求到達時間"]) || tieBreak(a, b);
+        }
+        if (rule === "SPT") {
+          return (a["搬運時間"] - b["搬運時間"]) || tieBreak(a, b);
+        }
+        if (rule === "FCFS") {
+          return (a["可開始時間"] - b["可開始時間"]) || tieBreak(a, b);
+        }
+        if (rule === "LPT") {
+          return (b["搬運時間"] - a["搬運時間"]) || tieBreak(a, b);
+        }
+        return 0;
+      });
+      return copy;
+    }
+
+    function scheduleTasks(inputTasks, ohtCount, rule) {
+      const remaining = inputTasks.map((task, index) => ({ ...task, _id: index }));
+      const ohts = Array.from({ length: ohtCount }, (_, index) => ({
+        name: `OHT ${index + 1}`,
+        availableTime: 0
+      }));
+      const rows = [];
+      let sequence = 1;
+
+      while (remaining.length > 0) {
+        ohts.sort((a, b) => (a.availableTime - b.availableTime) || a.name.localeCompare(b.name));
+        const oht = ohts[0];
+        let executable = remaining.filter(task => task["可開始時間"] <= oht.availableTime);
+
+        if (executable.length === 0) {
+          const nextStart = Math.min(...remaining.map(task => task["可開始時間"]));
+          oht.availableTime = Math.max(oht.availableTime, nextStart);
+          executable = remaining.filter(task => task["可開始時間"] <= oht.availableTime);
+        }
+
+        const selected = sortByRule(executable, rule)[0];
+        const start = Math.max(oht.availableTime, selected["可開始時間"]);
+        const finish = start + selected["搬運時間"];
+        const tardiness = Math.max(0, finish - selected["需求到達時間"]);
+
+        rows.push({
+          "順序": sequence,
+          "任務": selected["任務"],
+          "LOT": selected["LOT"],
+          "OHT": oht.name,
+          "派工規則": rule,
+          "起始時間": start,
+          "搬運時間": selected["搬運時間"],
+          "結束時間": finish,
+          "需求到達時間": selected["需求到達時間"],
+          "延遲時間": tardiness
+        });
+
+        oht.availableTime = finish;
+        remaining.splice(remaining.findIndex(task => task._id === selected._id), 1);
+        sequence += 1;
+      }
+
+      return rows;
+    }
+
+    function calculateMetrics(rows, rule) {
+      if (rows.length === 0) {
+        return {
+          "派工規則": rule,
+          "總完成時間 Makespan": 0,
+          "總延遲時間 Total Tardiness": 0,
+          "平均延遲時間 Average Tardiness": 0,
+          "最大延遲時間 Maximum Tardiness": 0,
+          "延遲任務數 Number of Tardy Jobs": 0,
+          "平均完成時間 Average Completion Time": 0
+        };
+      }
+
+      const completion = rows.map(row => row["結束時間"]);
+      const tardiness = rows.map(row => row["延遲時間"]);
+      const sum = values => values.reduce((total, value) => total + value, 0);
+      return {
+        "派工規則": rule,
+        "總完成時間 Makespan": Math.max(...completion),
+        "總延遲時間 Total Tardiness": sum(tardiness),
+        "平均延遲時間 Average Tardiness": sum(tardiness) / rows.length,
+        "最大延遲時間 Maximum Tardiness": Math.max(...tardiness),
+        "延遲任務數 Number of Tardy Jobs": tardiness.filter(value => value > 0).length,
+        "平均完成時間 Average Completion Time": sum(completion) / rows.length
+      };
+    }
+
+    function runScheduling() {
+      try {
+        const cleanTasks = validateTasks();
+        const ohtCount = Number(document.getElementById("ohtCount").value);
+        const rules = selectedRules();
+
+        if (!Number.isInteger(ohtCount) || ohtCount <= 0) {
+          throw new Error("OHT 數量必須是大於 0 的整數。");
+        }
+        if (rules.length === 0) {
+          throw new Error("請至少選擇一種派工規則。");
+        }
+
+        schedules = {};
+        rules.forEach(rule => {
+          schedules[rule] = scheduleTasks(cleanTasks, ohtCount, rule);
+        });
+        comparison = rules.map(rule => calculateMetrics(schedules[rule], rule));
+
+        renderPerformanceSummary(comparison);
+        renderMetricCards(comparison);
+        renderPlainTable(metricsTable, comparison, metricColumns);
+        renderScheduleResults();
+        resultStatus.innerHTML = `<strong>已產生 ${rules.length} 種排程</strong>`;
+        updateSummary();
+        setNotice("");
+      } catch (error) {
+        setNotice(error.message, true);
+      }
+    }
+
+    function parseOcrText(text) {
+      const rows = [];
+      const warnings = [];
+      text.split(/\r?\n/).forEach(rawLine => {
+        const line = rawLine.trim();
+        if (!line) return;
+        if (line.includes("LOT") && line.includes("時間")) return;
+
+        const parts = line.replace(/[|,，]+/g, " ").split(/\s+/).filter(Boolean);
+        if (parts.length < 5) {
+          warnings.push(`略過不完整列：${rawLine}`);
+          return;
+        }
+
+        const numbers = parts.slice(2).map(value => {
+          const match = value.match(/-?\d+(\.\d+)?/);
+          return match ? match[0] : "";
+        }).filter(Boolean);
+
+        if (numbers.length < 3) {
+          warnings.push(`時間欄位無法辨識：${rawLine}`);
+          return;
+        }
+
+        rows.push({
+          "任務": parts[0],
+          "LOT": parts[1],
+          "可開始時間": numbers[0],
+          "搬運時間": numbers[1],
+          "需求到達時間": numbers[2]
+        });
+      });
+
+      return { rows, warnings };
+    }
+
+    function calculateOtsuThreshold(grayValues) {
+      const histogram = new Array(256).fill(0);
+      grayValues.forEach(value => {
+        histogram[value] += 1;
+      });
+
+      const total = grayValues.length;
+      let sum = 0;
+      for (let index = 0; index < 256; index += 1) {
+        sum += index * histogram[index];
+      }
+
+      let backgroundWeight = 0;
+      let backgroundSum = 0;
+      let bestVariance = 0;
+      let threshold = 160;
+
+      for (let index = 0; index < 256; index += 1) {
+        backgroundWeight += histogram[index];
+        if (backgroundWeight === 0) continue;
+
+        const foregroundWeight = total - backgroundWeight;
+        if (foregroundWeight === 0) break;
+
+        backgroundSum += index * histogram[index];
+        const backgroundMean = backgroundSum / backgroundWeight;
+        const foregroundMean = (sum - backgroundSum) / foregroundWeight;
+        const variance = backgroundWeight * foregroundWeight * Math.pow(backgroundMean - foregroundMean, 2);
+
+        if (variance > bestVariance) {
+          bestVariance = variance;
+          threshold = index;
+        }
+      }
+
+      return threshold;
+    }
+
+    async function enhanceImageForOcr(file) {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.max(2, Math.min(3, Math.floor(2400 / Math.max(bitmap.width, bitmap.height)) || 2));
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width * scale;
+      canvas.height = bitmap.height * scale;
+
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "high";
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+      const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+      const data = imageData.data;
+      const grayValues = [];
+
+      for (let index = 0; index < data.length; index += 4) {
+        const gray = Math.round(data[index] * 0.299 + data[index + 1] * 0.587 + data[index + 2] * 0.114);
+        grayValues.push(gray);
+      }
+
+      const threshold = calculateOtsuThreshold(grayValues);
+      for (let pixel = 0, dataIndex = 0; dataIndex < data.length; pixel += 1, dataIndex += 4) {
+        const enhanced = grayValues[pixel] > threshold ? 255 : 0;
+        data[dataIndex] = enhanced;
+        data[dataIndex + 1] = enhanced;
+        data[dataIndex + 2] = enhanced;
+        data[dataIndex + 3] = 255;
+      }
+
+      context.putImageData(imageData, 0, 0);
+      return canvas;
+    }
+
+    async function runOcr() {
+      const file = document.getElementById("imageInput").files[0];
+      if (!file) {
+        setNotice("請先選擇一張表格照片。", true);
+        return;
+      }
+
+      try {
+        setNotice("");
+        progressBar.style.width = "0%";
+        statusText.textContent = "OCR 圖片處理中";
+        const shouldEnhance = document.getElementById("enhanceOcrInput").checked;
+        const ocrSource = shouldEnhance ? await enhanceImageForOcr(file) : file;
+        statusText.textContent = "OCR 初始化中";
+        const result = await Tesseract.recognize(ocrSource, "chi_tra+eng", {
+          logger: message => {
+            if (message.status) statusText.textContent = message.status;
+            if (message.progress) progressBar.style.width = `${Math.round(message.progress * 100)}%`;
+          }
+        });
+
+        const parsed = parseOcrText(result.data.text);
+        tasks = parsed.rows.length ? parsed.rows : tasks;
+        renderEditableTable();
+        if (parsed.rows.length) persistTasks(false);
+        progressBar.style.width = "100%";
+        statusText.innerHTML = `<strong>OCR 完成，辨識 ${parsed.rows.length} 筆任務</strong>`;
+
+        if (parsed.warnings.length > 0 || parsed.rows.length === 0) {
+          setNotice(`OCR 結果可能不完整，請人工確認任務資料。${parsed.warnings.slice(0, 3).join("；")}`);
+        }
+      } catch (error) {
+        setNotice(`OCR 執行失敗：${error.message}`, true);
+        statusText.textContent = "OCR 失敗";
+      }
+    }
+
+    function loadSample(showMessage = true) {
+      tasks = [
+        { "任務": "T1", "LOT": "L001", "可開始時間": 0, "搬運時間": 12, "需求到達時間": 30 },
+        { "任務": "T2", "LOT": "L002", "可開始時間": 0, "搬運時間": 8, "需求到達時間": 20 },
+        { "任務": "T3", "LOT": "L003", "可開始時間": 5, "搬運時間": 15, "需求到達時間": 40 },
+        { "任務": "T4", "LOT": "L004", "可開始時間": 10, "搬運時間": 6, "需求到達時間": 28 },
+        { "任務": "T5", "LOT": "L005", "可開始時間": 12, "搬運時間": 20, "需求到達時間": 55 }
+      ];
+      renderEditableTable();
+      statusText.innerHTML = "<strong>已載入範例資料</strong>";
+      progressBar.style.width = "0%";
+      setDataStatus("範例資料尚未保存");
+      if (showMessage) setNotice("已載入範例資料。若要保留修改，請按保存資料。");
+      if (!showMessage) setNotice("");
+    }
+
+    taskTable.addEventListener("input", () => {
+      readTasksFromTable();
+      resetResults();
+      persistTasks(false);
+    });
+    document.querySelectorAll(".info-btn").forEach(button => {
+      button.addEventListener("click", event => {
+        event.preventDefault();
+        event.stopPropagation();
+        renderRuleInfo(button.dataset.ruleInfo);
+      });
+    });
+    document.querySelectorAll("[data-source-tab]").forEach(button => {
+      button.addEventListener("click", () => switchSourceTab(button.dataset.sourceTab));
+    });
+    document.getElementById("ruleFontSmallBtn").addEventListener("click", () => adjustRuleInfoFontSize(-1));
+    document.getElementById("ruleFontLargeBtn").addEventListener("click", () => adjustRuleInfoFontSize(1));
+    resizeHandle.addEventListener("pointerdown", event => {
+      event.preventDefault();
+      resizeHandle.setPointerCapture(event.pointerId);
+      document.body.classList.add("resizing-sidebar");
+    });
+    resizeHandle.addEventListener("pointermove", event => {
+      if (!document.body.classList.contains("resizing-sidebar")) return;
+      setSidebarWidth(event.clientX);
+    });
+    resizeHandle.addEventListener("pointerup", event => {
+      resizeHandle.releasePointerCapture(event.pointerId);
+      document.body.classList.remove("resizing-sidebar");
+    });
+    resizeHandle.addEventListener("pointercancel", () => {
+      document.body.classList.remove("resizing-sidebar");
+    });
+    taskTable.addEventListener("click", event => {
+      const deleteIndex = event.target.dataset.delete;
+      if (deleteIndex !== undefined) {
+        readTasksFromTable();
+        tasks.splice(Number(deleteIndex), 1);
+        renderEditableTable();
+        resetResults();
+        persistTasks(false);
+      }
+    });
+    document.getElementById("ocrBtn").addEventListener("click", runOcr);
+    document.getElementById("sampleBtn").addEventListener("click", () => loadSample(true));
+    document.getElementById("scheduleBtn").addEventListener("click", runScheduling);
+    document.getElementById("importDataBtn").addEventListener("click", importDataFile);
+    document.getElementById("pasteCsvBtn").addEventListener("click", importPastedCsv);
+    document.getElementById("templateBtn").addEventListener("click", downloadExcelTemplate);
+    document.getElementById("exportResultBtn").addEventListener("click", exportScheduleExcel);
+    document.getElementById("saveDataBtn").addEventListener("click", () => persistTasks(true));
+    document.getElementById("loadSavedBtn").addEventListener("click", () => {
+      try {
+        loadPersistedTasks(true);
+      } catch (error) {
+        setNotice(`載入保存失敗：${error.message}`, true);
+      }
+    });
+    document.getElementById("downloadDataBtn").addEventListener("click", downloadCurrentData);
+    document.getElementById("clearSavedBtn").addEventListener("click", () => {
+      localStorage.removeItem(storageKey);
+      setDataStatus("已清除保存");
+      setNotice("已清除瀏覽器中的保存資料，目前表格不受影響。");
+    });
+    document.getElementById("ohtCount").addEventListener("input", updateSummary);
+    document.querySelectorAll(".checks input").forEach(input => input.addEventListener("change", updateSummary));
+    document.getElementById("addRowBtn").addEventListener("click", () => {
+      readTasksFromTable();
+      tasks.push({ "任務": "", "LOT": "", "可開始時間": "", "搬運時間": "", "需求到達時間": "" });
+      renderEditableTable();
+      resetResults();
+      persistTasks(false);
+    });
+    document.getElementById("clearRowsBtn").addEventListener("click", () => {
+      tasks = [];
+      renderEditableTable();
+      resetResults();
+      updateSummary();
+      setDataStatus("表格已清空，保存資料仍保留");
+      setNotice("已清空目前表格。若要刪除瀏覽器保存資料，請按清除保存。");
+    });
+
+    try {
+      restoreSidebarWidth();
+      restoreRuleInfoFontSize();
+      renderRuleInfo("EDD");
+      renderMetricFormulas();
+      if (!loadPersistedTasks(false)) loadSample(false);
+    } catch (error) {
+      loadSample(false);
+      setNotice(`保存資料讀取失敗，已改載入範例資料：${error.message}`, true);
+    }
+    renderPlainTable(metricsTable, [], metricColumns);
+  </script>
+</body>
+</html>
